@@ -1,0 +1,12 @@
+{
+  "name": "learnova",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A full-stack learning platform built with React, Express, and MongoDB.",
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c blue,green \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
+    "build": "npm run build --prefix client",
+    "start": "npm start --prefix server"
+  },
+  "devDependencies": { "concurrently": "^9.1.2" }
+}
