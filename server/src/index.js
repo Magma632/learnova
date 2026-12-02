@@ -386,6 +386,15 @@ app.post("/api/uploads", requireAuth, requireRole("instructor"), upload.single("
   });
   res.status(201).json({ url: result.secure_url, publicId: result.public_id, resourceType });
 }));
+app.post("/api/uploads/sign", requireAuth, requireRole("instructor"), (req, res) => {
+  if (!process.env.CLOUDINARY_CLOUD_NAME || !process.env.CLOUDINARY_API_KEY || !process.env.CLOUDINARY_API_SECRET) {
+    return res.status(503).json({ message: "Uploads are not configured. Add Cloudinary credentials to the server environment." });
+  }
+  const timestamp = Math.floor(Date.now() / 1000);
+  const folder = "learnova";
+  const signature = cloudinary.utils.api_sign_request({ folder, timestamp }, process.env.CLOUDINARY_API_SECRET);
+  res.json({ cloudName: process.env.CLOUDINARY_CLOUD_NAME, apiKey: process.env.CLOUDINARY_API_KEY, timestamp, folder, signature });
+});
 
 app.get("/api/instructor/analytics", requireAuth, requireRole("instructor"), asyncRoute(async (req, res) => {
   const courses = await Course.find({ instructor: req.user.id }).select("_id title status");
@@ -438,5 +447,22 @@ app.use((error, req, res, next) => {
 app.use(express.static(webDist));
 app.get("*", (req, res) => res.sendFile(path.join(webDist, "index.html")));
 
-await mongoose.connect(process.env.MONGO_URI || "mongodb://localhost:27017/learnova");
-app.listen(PORT, () => console.info("Learnova API listening on port " + PORT));
+let connectionPromise;
+export async function connectToDatabase() {
+  if (mongoose.connection.readyState === 1) return mongoose.connection;
+  if (mongoose.connection.readyState === 2 && connectionPromise) return connectionPromise;
+  if (mongoose.connection.readyState === 0) connectionPromise = undefined;
+  const uri = process.env.MONGODB_URI || process.env.MONGO_URI || "mongodb://localhost:27017/learnova";
+  if (!connectionPromise) {
+    connectionPromise = mongoose.connect(uri, {
+      serverSelectionTimeoutMS: Number(process.env.MONGO_SERVER_SELECTION_TIMEOUT_MS || 10000),
+      maxPoolSize: Number(process.env.MONGO_MAX_POOL_SIZE || 5)
+    }).catch((error) => {
+      connectionPromise = undefined;
+      throw error;
+    });
+  }
+  return connectionPromise;
+}
+
+export { app };

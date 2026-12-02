@@ -7,6 +7,9 @@ import { Course, Enrollment, User } from "./models.js";
 
 const dirname = path.dirname(fileURLToPath(import.meta.url));
 dotenv.config({ path: path.resolve(dirname, "../../.env") });
+if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO_SEED !== "true") {
+  throw new Error("Demo seeding is disabled in production unless ALLOW_DEMO_SEED=true is explicitly set.");
+}
 const passwordHash = await bcrypt.hash("learnova123", 12);
 await mongoose.connect(process.env.MONGO_URI || "mongodb://localhost:27017/learnova");
 const instructor = await User.findOneAndUpdate(

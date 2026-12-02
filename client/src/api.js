@@ -49,9 +49,21 @@ export const api = {
   verifyPayment: (payload) => request("/payments/verify", { method: "POST", body: json(payload) }),
   review: (courseId, payload) => request("/courses/" + courseId + "/reviews", { method: "POST", body: json(payload) }),
   upload: async (file) => {
+    const signed = await request("/uploads/sign", { method: "POST" });
+    const resourceType = file.type.startsWith("video/") ? "video" : "image";
     const body = new FormData();
     body.append("file", file);
-    return request("/uploads", { method: "POST", body });
+    body.append("api_key", signed.apiKey);
+    body.append("timestamp", String(signed.timestamp));
+    body.append("folder", signed.folder);
+    body.append("signature", signed.signature);
+    const response = await fetch("https://api.cloudinary.com/v1_1/" + signed.cloudName + "/" + resourceType + "/upload", {
+      method: "POST",
+      body
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result?.error?.message || "The upload could not be completed.");
+    return { url: result.secure_url, publicId: result.public_id, resourceType };
   },
   analyticsCsv: () => fetch(API_ROOT + "/instructor/analytics.csv", { credentials: "include" })
 };

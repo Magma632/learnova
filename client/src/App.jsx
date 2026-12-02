@@ -107,7 +107,10 @@ function SiteFooter() {
 
 function HomePage() {
   const [courses, setCourses] = useState([]);
-  useEffect(() => { api.courses({ limit: 3 }).then((data) => setCourses(data.courses)).catch(() => {}); }, []);
+  const [coursesLoading, setCoursesLoading] = useState(true);
+  useEffect(() => {
+    api.courses({ limit: 3 }).then((data) => setCourses(data.courses)).catch(() => setCourses([])).finally(() => setCoursesLoading(false));
+  }, []);
   return (
     <>
       <section className="hero">
@@ -152,7 +155,7 @@ function HomePage() {
 
       <section className="section courses-section">
         <SectionHeading eyebrow="THE GOOD STUFF" title={<>A skill worth <em>keeping.</em></>} description="A few places to start. Pick the one that speaks to today." action={<Link to="/catalog" className="text-link">See all courses <ArrowRight size={16} /></Link>} />
-        {courses.length ? <div className="course-grid course-grid-three">{courses.map((course, index) => <CourseCard key={course.id} course={course} index={index} />)}</div> : <CourseCardSkeleton count={3} />}
+        {coursesLoading ? <CourseCardSkeleton count={3} /> : courses.length ? <div className="course-grid course-grid-three">{courses.map((course, index) => <CourseCard key={course.id} course={course} index={index} />)}</div> : <EmptyState icon={<Compass size={22} />} title="Your next course is taking shape" description="This learning shelf is ready for its first course." action={<Link to="/register?role=instructor" className="button button-outline">Start teaching <ArrowRight size={15} /></Link>} />}
       </section>
 
       <section className="manifesto" id="how-it-works">

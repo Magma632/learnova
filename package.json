@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "description": "A full-stack learning platform built with React, Express, and MongoDB.",
+  "engines": { "node": "22.x" },
   "scripts": {
     "dev": "concurrently -k -n api,web -c blue,green \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
     "build": "npm run build --prefix client",

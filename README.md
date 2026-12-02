@@ -52,6 +52,18 @@ docker compose exec app npm run seed --prefix server
 
 Open http://localhost:4000. Compose starts MongoDB and the app. Its database is stored in the learnova-data volume.
 
+## Deploy to Vercel
+
+The repository includes Vercel configuration for the React build and Express API. Import Magma632/learnova as a Vercel project with the repository root as the project root. Vercel installs the client and server packages, runs npm run build, and publishes client/dist for the website; requests under /api run through the Express function.
+
+The application needs MongoDB. In Vercel, add the MongoDB Atlas native integration, create a Free cluster, and connect it to this project. The integration provides MONGODB_URI. Set a strong JWT_SECRET in the Vercel project environment. Set WEB_ORIGIN and APP_ORIGIN to the deployed site URL when you have it.
+
+The free Atlas integration currently offers a $0 cluster without a credit card. Atlas requires allowing Vercel's changing function IP addresses; review the database access list after setup.
+
+SMTP, Razorpay, and Cloudinary remain optional environment variables. Without SMTP, production users cannot complete email verification or password reset. Without Razorpay, paid checkout is unavailable. Without Cloudinary, instructors can paste media URLs but cannot upload files.
+
+The sample seed command creates local demo users with a shared example password. It is blocked in production unless ALLOW_DEMO_SEED=true is explicitly set. Do not use the seeded demo accounts on a live database.
+
 ## Optional service setup
 
 ### Email
@@ -72,7 +84,7 @@ Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET on the 
 | --- | --- |
 | Auth | POST /api/auth/register, POST /api/auth/login, POST /api/auth/verify-email, POST /api/auth/forgot-password, POST /api/auth/reset-password, GET /api/auth/me, POST /api/auth/logout |
 | Catalog | GET /api/courses, GET /api/courses/:slug |
-| Instructor | POST /api/courses, PATCH /api/courses/:id, POST /api/courses/:id/publish, GET /api/instructor/courses, GET /api/instructor/analytics, GET /api/instructor/analytics.csv, POST /api/uploads |
+| Instructor | POST /api/courses, PATCH /api/courses/:id, POST /api/courses/:id/publish, GET /api/instructor/courses, GET /api/instructor/analytics, GET /api/instructor/analytics.csv, POST /api/uploads, POST /api/uploads/sign |
 | Learner | POST /api/enrollments/:courseId/free, GET /api/me/courses, PATCH /api/me/courses/:courseId/progress, POST /api/courses/:courseId/reviews |
 | Checkout | POST /api/payments/order, POST /api/payments/verify |
 | Health | GET /api/health |
@@ -95,4 +107,3 @@ docker-compose.yml
 - Configure MongoDB with a private connection string and backups.
 - Verify email delivery and test Razorpay in test mode before accepting payments.
 - The sample seeded videos and course art are placeholders. Replace them with media you have the rights to use.
-
