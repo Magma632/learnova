@@ -2,6 +2,7 @@
   "name": "learnova",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "description": "A full-stack learning platform built with React, Express, and MongoDB.",
   "engines": { "node": "22.x" },
   "scripts": {
@@ -11,3 +12,4 @@
   },
   "devDependencies": { "concurrently": "^9.1.2" }
 }
+
