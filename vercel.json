@@ -2,6 +2,9 @@
   "installCommand": "npm install --prefix client && npm install --prefix server",
   "buildCommand": "npm run build",
   "outputDirectory": "client/dist",
-  "framework": null
+  "framework": null,
+  "rewrites": [
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
 }
 
