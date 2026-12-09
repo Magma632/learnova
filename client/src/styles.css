@@ -441,11 +441,16 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .role-picker button { min-height: 43px; display: flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid #e3e8e0; border-radius: 7px; color: #77857b; background: #fffefa; font-size: 9px; font-weight: 700; cursor: pointer; }
 .role-picker button.active { color: var(--green); border-color: #adcdb7; background: #edf5ec; }
 .auth-panel .field { margin-top: 14px; }
+.otp-field { margin-top: 20px !important; }
+.otp-input { min-height: 56px !important; color: var(--green-dark) !important; background: #fbfcf8 !important; border-color: #cfdbcf !important; font: 800 23px/1 "Manrope", sans-serif !important; letter-spacing: .48em; text-align: center; }
+.otp-input::placeholder { color: #b8c4b9; opacity: 1; }
 .password-input { position: relative; }
 .password-input input { padding-right: 37px; }
 .password-input svg { position: absolute; right: 12px; top: 13px; color: #a5afa6; }
 .forgot-link { display: block; margin: 8px 0 0 auto; padding: 3px 0; border: 0; color: var(--green); background: none; font-size: 9px; font-weight: 700; cursor: pointer; }
 .auth-submit { margin-top: 20px; }
+.resend-code { width: 100%; margin: 13px 0 0; padding: 4px; border: 0; color: var(--green); background: none; font-size: 10px; font-weight: 700; cursor: pointer; }
+.resend-code:disabled { color: #94a298; cursor: wait; }
 .auth-switch { margin-top: 18px; text-align: center; color: #88948c; font-size: 10px; }
 .auth-switch a, .auth-switch button { padding: 0; border: 0; color: var(--green); background: none; font-size: inherit; font-weight: 700; cursor: pointer; }
 .auth-legal { margin-top: 23px; color: #a1aaa2; text-align: center; font-size: 8px; line-height: 1.6; }
@@ -626,3 +631,4 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+

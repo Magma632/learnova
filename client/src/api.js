@@ -26,7 +26,10 @@ export const api = {
   me: () => request("/auth/me"),
   login: (email, password) => request("/auth/login", { method: "POST", body: json({ email, password }) }),
   register: (payload) => request("/auth/register", { method: "POST", body: json(payload) }),
-  verifyEmail: (token) => request("/auth/verify-email", { method: "POST", body: json({ token }) }),
+  verifyEmail: (email, code) => request("/auth/verify-email", { method: "POST", body: json({ email, code }) }),
+  verifyEmailToken: (token) => request("/auth/verify-email", { method: "POST", body: json({ token }) }),
+  verifyLogin: (email, code, challengeToken) => request("/auth/verify-login", { method: "POST", body: json({ email, code, challengeToken }) }),
+  resendOtp: (email, purpose = "verify-email", challengeToken) => request("/auth/resend-code", { method: "POST", body: json({ email, purpose, ...(challengeToken ? { challengeToken } : {}) }) }),
   logout: () => request("/auth/logout", { method: "POST" }),
   forgotPassword: (email) => request("/auth/forgot-password", { method: "POST", body: json({ email }) }),
   resetPassword: (token, password) => request("/auth/reset-password", { method: "POST", body: json({ token, password }) }),
@@ -72,3 +75,4 @@ export function formatMoney(paise) {
   if (!paise) return "Free";
   return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(paise / 100);
 }
+

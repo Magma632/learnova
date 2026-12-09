@@ -12,6 +12,16 @@ const userSchema = new Schema({
   emailVerifiedAt: { type: Date, default: null },
   verificationTokenHash: { type: String, default: null, select: false },
   verificationExpiresAt: { type: Date, default: null, select: false },
+  verificationOtpHash: { type: String, default: null, select: false },
+  verificationOtpExpiresAt: { type: Date, default: null, select: false },
+  verificationOtpSentAt: { type: Date, default: null, select: false },
+  verificationOtpAttempts: { type: Number, default: 0, select: false },
+  loginOtpHash: { type: String, default: null, select: false },
+  loginOtpExpiresAt: { type: Date, default: null, select: false },
+  loginOtpSentAt: { type: Date, default: null, select: false },
+  loginOtpAttempts: { type: Number, default: 0, select: false },
+  loginOtpChallengeHash: { type: String, default: null, select: false },
+  loginOtpChallengeExpiresAt: { type: Date, default: null, select: false },
   resetTokenHash: { type: String, default: null, select: false },
   resetExpiresAt: { type: Date, default: null, select: false }
 }, { timestamps: true });
@@ -78,3 +88,4 @@ export const Course = model("Course", courseSchema);
 export const Enrollment = model("Enrollment", enrollmentSchema);
 export const Payment = model("Payment", paymentSchema);
 export const Review = model("Review", reviewSchema);
+

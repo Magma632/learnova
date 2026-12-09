@@ -14,8 +14,9 @@ import Razorpay from "razorpay";
 import { v2 as cloudinary } from "cloudinary";
 import { z } from "zod";
 import { Course, Enrollment, Payment, Review, User } from "./models.js";
-import { hashSecret, makeSecret, optionalAuth, publicUser, requireAuth, requireRole, setAuthCookie } from "./auth.js";
-import { sendActionEmail } from "./mail.js";
+import { hashEmailOtp, hashSecret, makeEmailOtp, makeSecret, optionalAuth, publicUser, requireAuth, requireRole, setAuthCookie } from "./auth.js";
+import { isMailConfigured, sendActionEmail, sendEmailOtp } from "./mail.js";
+import { sampleCourses } from "./sample-courses.js";
 
 const app = express();
 const dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -94,35 +95,187 @@ async function sendAccountLink(to, subject, action, token) {
   return process.env.NODE_ENV === "production" ? {} : { developmentLink: url };
 }
 
+const OTP_LIFETIME_MS = 10 * 60 * 1000;
+const OTP_RESEND_DELAY_MS = 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+function otpError(message, statusCode) {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  return error;
+}
+function otpFields(purpose) {
+  return purpose === "login"
+    ? { hash: "loginOtpHash", expires: "loginOtpExpiresAt", sent: "loginOtpSentAt", attempts: "loginOtpAttempts" }
+    : { hash: "verificationOtpHash", expires: "verificationOtpExpiresAt", sent: "verificationOtpSentAt", attempts: "verificationOtpAttempts" };
+}
+async function issueOtp(user, purpose) {
+  const fields = otpFields(purpose);
+  const now = Date.now();
+  const lastSent = user[fields.sent]?.getTime?.() || 0;
+  if (lastSent && now - lastSent < OTP_RESEND_DELAY_MS) {
+    throw otpError("Please wait a minute before requesting another code.", 429);
+  }
+  const code = makeEmailOtp();
+  user[fields.hash] = hashEmailOtp(user.email, code);
+  user[fields.expires] = new Date(now + OTP_LIFETIME_MS);
+  user[fields.sent] = new Date(now);
+  user[fields.attempts] = 0;
+  await user.save();
+  try {
+    const delivery = await sendEmailOtp({ to: user.email, code, purpose, name: user.name });
+    return { message: purpose === "login" ? "We sent a sign-in code to your email." : "We sent a verification code to your email.", ...delivery };
+  } catch (error) {
+    user[fields.hash] = null;
+    user[fields.expires] = null;
+    user[fields.sent] = null;
+    user[fields.attempts] = 0;
+    await user.save();
+    throw error;
+  }
+}
+async function issueLoginOtp(user) {
+  const lastSent = user.loginOtpSentAt?.getTime?.() || 0;
+  if (lastSent && Date.now() - lastSent < OTP_RESEND_DELAY_MS) {
+    throw otpError("Please wait a minute before requesting another code.", 429);
+  }
+  const challengeToken = makeSecret();
+  user.loginOtpChallengeHash = hashSecret(challengeToken);
+  user.loginOtpChallengeExpiresAt = new Date(Date.now() + OTP_LIFETIME_MS);
+  await user.save();
+  try {
+    const delivery = await issueOtp(user, "login");
+    return { ...delivery, challengeToken };
+  } catch (error) {
+    user.loginOtpChallengeHash = null;
+    user.loginOtpChallengeExpiresAt = null;
+    await user.save();
+    throw error;
+  }
+}
+async function findOtpUser(email, purpose) {
+  const fields = otpFields(purpose);
+  return User.findOne({ email: email.toLowerCase() }).select("+" + fields.hash + " +" + fields.expires + " +" + fields.sent + " +" + fields.attempts);
+}
+async function verifyOtp(email, code, purpose) {
+  const fields = otpFields(purpose);
+  const user = await findOtpUser(email, purpose);
+  if (!user || !user[fields.hash] || !user[fields.expires] || user[fields.expires] <= new Date()) {
+    throw otpError("That code is invalid or has expired. Request a new one and try again.", 400);
+  }
+  if (user[fields.attempts] >= OTP_MAX_ATTEMPTS) {
+    throw otpError("Too many incorrect attempts. Request a new code to continue.", 429);
+  }
+  const expected = hashEmailOtp(user.email, code);
+  const expectedBuffer = Buffer.from(expected, "hex");
+  const actualBuffer = Buffer.from(user[fields.hash], "hex");
+  if (expectedBuffer.length !== actualBuffer.length || !crypto.timingSafeEqual(expectedBuffer, actualBuffer)) {
+    user[fields.attempts] = Number(user[fields.attempts] || 0) + 1;
+    await user.save();
+    throw otpError("That code does not match. Check the email and try again.", 400);
+  }
+  user[fields.hash] = null;
+  user[fields.expires] = null;
+  user[fields.sent] = null;
+  user[fields.attempts] = 0;
+  if (purpose === "verify-email") user.emailVerifiedAt = new Date();
+  else {
+    user.loginOtpChallengeHash = null;
+    user.loginOtpChallengeExpiresAt = null;
+  }
+  await user.save();
+  return user;
+}
+
+const sampleInstructorEmail = "learnova-samples@learnova.local";
+let sampleCourseSeedPromise;
+async function ensureSampleCourses() {
+  if (process.env.SEED_SAMPLE_COURSES === "false") return;
+  const slugs = sampleCourses.map((course) => course.slug);
+  if (await Course.countDocuments({ slug: { $in: slugs } }) === slugs.length) return;
+  if (!sampleCourseSeedPromise) {
+    sampleCourseSeedPromise = (async () => {
+      let instructor = await User.findOne({ email: sampleInstructorEmail });
+      if (!instructor) {
+        const passwordHash = await bcrypt.hash(makeSecret(), 12);
+        try {
+          instructor = await User.create({
+            name: "Learnova Studio",
+            email: sampleInstructorEmail,
+            passwordHash,
+            role: "instructor",
+            emailVerifiedAt: new Date(),
+            headline: "A few thoughtful starting points",
+            bio: "Sample courses that show how Learnova works."
+          });
+        } catch (error) {
+          if (error?.code !== 11000) throw error;
+          instructor = await User.findOne({ email: sampleInstructorEmail });
+        }
+      }
+      for (const sample of sampleCourses) {
+        try {
+          await Course.findOneAndUpdate(
+            { slug: sample.slug },
+            { $setOnInsert: { ...sample, instructor: instructor.id, publishedAt: new Date() } },
+            { upsert: true, new: true }
+          );
+        } catch (error) {
+          if (error?.code !== 11000) throw error;
+        }
+      }
+    })().finally(() => { sampleCourseSeedPromise = undefined; });
+  }
+  await sampleCourseSeedPromise;
+}
+
 app.get("/api/health", (req, res) => res.json({ ok: true, service: "learnova-api" }));
 
 app.post("/api/auth/register", asyncRoute(async (req, res) => {
   const input = registerSchema.parse(req.body);
   const email = input.email.toLowerCase();
-  if (await User.exists({ email })) return res.status(409).json({ message: "An account already exists for this email." });
-  const token = makeSecret();
+  if (process.env.NODE_ENV === "production" && !isMailConfigured()) {
+    return res.status(503).json({ message: "Email verification is temporarily unavailable. The site owner needs to configure email delivery." });
+  }
+  const existing = await User.findOne({ email }).select("+passwordHash +verificationOtpHash +verificationOtpExpiresAt +verificationOtpSentAt +verificationOtpAttempts");
+  if (existing) {
+    if (!existing.emailVerifiedAt && await bcrypt.compare(input.password, existing.passwordHash)) {
+      const delivery = await issueOtp(existing, "verify-email");
+      return res.json({ requiresOtp: true, purpose: "verify-email", ...delivery });
+    }
+    return res.status(409).json({ message: "An account already exists for this email. Try signing in instead." });
+  }
   const user = await User.create({
     name: input.name,
     email,
     passwordHash: await bcrypt.hash(input.password, 12),
-    role: input.role,
-    verificationTokenHash: hashSecret(token),
-    verificationExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000)
+    role: input.role
   });
-  const delivery = await sendAccountLink(email, "Verify your Learnova email", "verify your email", token);
-  res.status(201).json({ message: "Account created. Verify your email to sign in.", ...delivery, user: publicUser(user) });
+  try {
+    const delivery = await issueOtp(user, "verify-email");
+    return res.status(201).json({ requiresOtp: true, purpose: "verify-email", ...delivery });
+  } catch (error) {
+    await User.deleteOne({ _id: user._id });
+    throw error;
+  }
 }));
 
 app.post("/api/auth/verify-email", asyncRoute(async (req, res) => {
-  const token = z.string().min(20).parse(req.body.token);
-  const user = await User.findOne({
-    verificationTokenHash: hashSecret(token),
-    verificationExpiresAt: { $gt: new Date() }
-  }).select("+verificationTokenHash +verificationExpiresAt");
-  if (!user) return res.status(400).json({ message: "That verification link is invalid or expired." });
-  user.emailVerifiedAt = new Date();
-  user.verificationTokenHash = null;
-  user.verificationExpiresAt = null;
+  if (typeof req.body.token === "string") {
+    const token = z.string().min(20).parse(req.body.token);
+    const linkedUser = await User.findOne({
+      verificationTokenHash: hashSecret(token),
+      verificationExpiresAt: { $gt: new Date() }
+    }).select("+verificationTokenHash +verificationExpiresAt");
+    if (!linkedUser) return res.status(400).json({ message: "That verification link is invalid or expired." });
+    linkedUser.emailVerifiedAt = new Date();
+    linkedUser.verificationTokenHash = null;
+    linkedUser.verificationExpiresAt = null;
+    await linkedUser.save();
+    setAuthCookie(res, linkedUser);
+    return res.json({ message: "Email verified. Welcome to Learnova.", user: publicUser(linkedUser) });
+  }
+  const input = z.object({ email: z.string().trim().email().max(180), code: z.string().regex(/^\d{6}$/) }).parse(req.body);
+  const user = await verifyOtp(input.email, input.code, "verify-email");
   await user.save();
   setAuthCookie(res, user);
   res.json({ message: "Email verified. Welcome to Learnova.", user: publicUser(user) });
@@ -130,11 +283,58 @@ app.post("/api/auth/verify-email", asyncRoute(async (req, res) => {
 
 app.post("/api/auth/login", asyncRoute(async (req, res) => {
   const input = z.object({ email: z.string().email(), password: z.string().min(1) }).parse(req.body);
-  const user = await User.findOne({ email: input.email.toLowerCase() }).select("+passwordHash");
+  const user = await User.findOne({ email: input.email.toLowerCase() }).select("+passwordHash +verificationOtpHash +verificationOtpExpiresAt +verificationOtpSentAt +verificationOtpAttempts +loginOtpHash +loginOtpExpiresAt +loginOtpSentAt +loginOtpAttempts");
   if (!user || !(await bcrypt.compare(input.password, user.passwordHash))) return res.status(401).json({ message: "Email or password is incorrect." });
-  if (!user.emailVerifiedAt) return res.status(403).json({ message: "Verify your email before signing in." });
+  if (!user.emailVerifiedAt) {
+    const delivery = await issueOtp(user, "verify-email");
+    return res.json({ requiresOtp: true, purpose: "verify-email", ...delivery });
+  }
+  if (process.env.LOGIN_OTP_ENABLED === "true") {
+    const delivery = await issueLoginOtp(user);
+    return res.json({ requiresOtp: true, purpose: "login", ...delivery });
+  }
   setAuthCookie(res, user);
   res.json({ user: publicUser(user) });
+}));
+
+app.post("/api/auth/verify-login", asyncRoute(async (req, res) => {
+  const input = z.object({ email: z.string().trim().email().max(180), code: z.string().regex(/^\d{6}$/), challengeToken: z.string().min(40).max(100) }).parse(req.body);
+  const challengeUser = await User.findOne({ email: input.email.toLowerCase() }).select("+loginOtpChallengeHash +loginOtpChallengeExpiresAt");
+  if (!challengeUser?.loginOtpChallengeHash || !challengeUser.loginOtpChallengeExpiresAt || challengeUser.loginOtpChallengeExpiresAt <= new Date()) {
+    return res.status(400).json({ message: "That sign-in request has expired. Please start again." });
+  }
+  const expectedChallenge = Buffer.from(hashSecret(input.challengeToken), "hex");
+  const storedChallenge = Buffer.from(challengeUser.loginOtpChallengeHash, "hex");
+  if (expectedChallenge.length !== storedChallenge.length || !crypto.timingSafeEqual(expectedChallenge, storedChallenge)) {
+    return res.status(400).json({ message: "That sign-in request has expired. Please start again." });
+  }
+  const user = await verifyOtp(input.email, input.code, "login");
+  if (!user.emailVerifiedAt) return res.status(403).json({ message: "Verify your email before signing in." });
+  setAuthCookie(res, user);
+  res.json({ message: "You’re signed in.", user: publicUser(user) });
+}));
+
+app.post("/api/auth/resend-code", asyncRoute(async (req, res) => {
+  const input = z.object({ email: z.string().trim().email().max(180), purpose: z.enum(["verify-email", "login"]).default("verify-email"), challengeToken: z.string().min(40).max(100).optional() }).parse(req.body);
+  const user = await User.findOne({ email: input.email.toLowerCase() }).select("+verificationOtpHash +verificationOtpExpiresAt +verificationOtpSentAt +verificationOtpAttempts +loginOtpHash +loginOtpExpiresAt +loginOtpSentAt +loginOtpAttempts +loginOtpChallengeHash +loginOtpChallengeExpiresAt");
+  if (!user) return res.json({ message: "If the account can receive a code, a new one will be sent." });
+  if (input.purpose === "verify-email" && !user.emailVerifiedAt) {
+    const delivery = await issueOtp(user, "verify-email");
+    return res.json({ ...delivery, message: "If the account can receive a code, a new one will be sent." });
+  }
+  if (input.purpose === "login" && user.emailVerifiedAt && process.env.LOGIN_OTP_ENABLED === "true") {
+    if (!input.challengeToken || !user.loginOtpChallengeHash || !user.loginOtpChallengeExpiresAt || user.loginOtpChallengeExpiresAt <= new Date()) {
+      return res.status(400).json({ message: "That sign-in request has expired. Please start again." });
+    }
+    const expectedChallenge = Buffer.from(hashSecret(input.challengeToken), "hex");
+    const storedChallenge = Buffer.from(user.loginOtpChallengeHash, "hex");
+    if (expectedChallenge.length !== storedChallenge.length || !crypto.timingSafeEqual(expectedChallenge, storedChallenge)) {
+      return res.status(400).json({ message: "That sign-in request has expired. Please start again." });
+    }
+    const delivery = await issueOtp(user, "login");
+    return res.json({ message: delivery.message, ...delivery });
+  }
+  res.json({ message: "If the account can receive a code, a new one will be sent." });
 }));
 
 app.get("/api/auth/me", requireAuth, (req, res) => res.json({ user: publicUser(req.user) }));
@@ -168,6 +368,7 @@ app.post("/api/auth/reset-password", asyncRoute(async (req, res) => {
 }));
 
 app.get("/api/courses", asyncRoute(async (req, res) => {
+  await ensureSampleCourses();
   const page = Math.max(Number(req.query.page) || 1, 1);
   const limit = Math.min(Math.max(Number(req.query.limit) || 12, 1), 48);
   const filter = { status: "published" };
@@ -439,6 +640,7 @@ app.get("/api/instructor/analytics.csv", requireAuth, requireRole("instructor"),
 app.use("/api", (req, res) => res.status(404).json({ message: "API route not found." }));
 app.use((error, req, res, next) => {
   if (error instanceof z.ZodError) return res.status(400).json({ message: "Please check the submitted information.", errors: error.issues });
+  if (Number.isInteger(error?.statusCode) && error.statusCode >= 400 && error.statusCode < 600) return res.status(error.statusCode).json({ message: error.message });
   if (error?.code === 11000) return res.status(409).json({ message: "That record already exists." });
   if (error?.name === "MulterError") return res.status(400).json({ message: error.code === "LIMIT_FILE_SIZE" ? "Files must be 100 MB or smaller." : "File upload could not be completed." });
   console.error(error);
@@ -466,3 +668,4 @@ export async function connectToDatabase() {
 }
 
 export { app };
+

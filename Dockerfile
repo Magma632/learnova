@@ -14,3 +14,4 @@ COPY --from=web-build /app/client/dist ./client/dist
 ENV NODE_ENV=production
 EXPOSE 4000
 CMD ["npm", "start", "--prefix", "server"]
+

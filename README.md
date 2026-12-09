@@ -5,7 +5,7 @@ Learnova is an original, full-stack course platform for people who want to learn
 ## What it includes
 
 - Student and instructor accounts with role-based access
-- Email verification, secure password hashing, sign-in cookies, and password reset
+- Six-digit email verification, optional sign-in OTP, secure password hashing, HTTP-only sign-in cookies, and password reset
 - Course discovery with search, category, level, and price sorting
 - Instructor course creation, video and thumbnail uploads, and publishing
 - Student enrollment, lesson player, watch-time tracking, and completion progress
@@ -14,7 +14,7 @@ Learnova is an original, full-stack course platform for people who want to learn
 - Instructor overview with learner counts, paid revenue, course ratings, enrollment trend, and CSV export
 - Responsive learner, instructor, catalog, and course pages
 
-Payment, email, and media services use credentials from environment variables. You can run the course catalog and free lessons locally without configuring those providers. Paid checkout requires Razorpay credentials; email delivery requires SMTP; uploads require Cloudinary.
+Payment, email, and media services use credentials from environment variables. The catalog includes four safe sample courses on first use. You can run the course catalog and free lessons locally without configuring payment or media providers. Paid checkout requires Razorpay credentials; email verification and optional sign-in OTP require SMTP; uploads require Cloudinary.
 
 ## Run locally
 
@@ -60,7 +60,7 @@ The application needs MongoDB. In Vercel, add the MongoDB Atlas native integrati
 
 The free Atlas integration currently offers a $0 cluster without a credit card. Atlas requires allowing Vercel's changing function IP addresses; review the database access list after setup.
 
-SMTP, Razorpay, and Cloudinary remain optional environment variables. Without SMTP, production users cannot complete email verification or password reset. Without Razorpay, paid checkout is unavailable. Without Cloudinary, instructors can paste media URLs but cannot upload files.
+SMTP, Razorpay, and Cloudinary use environment variables. Without SMTP, production users cannot complete email verification, password reset, or optional sign-in OTP. Without Razorpay, paid checkout is unavailable. Without Cloudinary, instructors can paste media URLs but cannot upload files.
 
 The sample seed command creates local demo users with a shared example password. It is blocked in production unless ALLOW_DEMO_SEED=true is explicitly set. Do not use the seeded demo accounts on a live database.
 
@@ -68,7 +68,9 @@ The sample seed command creates local demo users with a shared example password.
 
 ### Email
 
-Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, and MAIL_FROM. In local development without SMTP, verification and password reset links are printed in the API console and returned as development links in the response. Production mode does not expose those links.
+Set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, and MAIL_FROM. New accounts must verify their email with a six-digit code that expires after 10 minutes. Set LOGIN_OTP_ENABLED=true to require an additional email code each time a verified account signs in. Codes are rate limited, limited to five attempts, and stored as keyed hashes; set OTP_HASH_SECRET or use JWT_SECRET for the hash key. In local development without SMTP, codes are printed in the API console and included in the response for development only. Production mode never returns codes to the browser. A production deployment needs valid SMTP credentials before email verification or login OTP can work.
+
+The four sample courses are inserted idempotently when the course catalog is first requested. Their owner is a hidden system instructor with a random password; the seed does not create a public demo login. Set SEED_SAMPLE_COURSES=false to disable this bootstrap.
 
 ### Razorpay
 
@@ -82,7 +84,7 @@ Set CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY, and CLOUDINARY_API_SECRET on the 
 
 | Area | Routes |
 | --- | --- |
-| Auth | POST /api/auth/register, POST /api/auth/login, POST /api/auth/verify-email, POST /api/auth/forgot-password, POST /api/auth/reset-password, GET /api/auth/me, POST /api/auth/logout |
+| Auth | POST /api/auth/register, POST /api/auth/login, POST /api/auth/verify-email, POST /api/auth/verify-login, POST /api/auth/resend-code, POST /api/auth/forgot-password, POST /api/auth/reset-password, GET /api/auth/me, POST /api/auth/logout |
 | Catalog | GET /api/courses, GET /api/courses/:slug |
 | Instructor | POST /api/courses, PATCH /api/courses/:id, POST /api/courses/:id/publish, GET /api/instructor/courses, GET /api/instructor/analytics, GET /api/instructor/analytics.csv, POST /api/uploads, POST /api/uploads/sign |
 | Learner | POST /api/enrollments/:courseId/free, GET /api/me/courses, PATCH /api/me/courses/:courseId/progress, POST /api/courses/:courseId/reviews |
@@ -102,8 +104,9 @@ docker-compose.yml
 
 ## Production notes
 
-- Set NODE_ENV=production, a unique JWT_SECRET, WEB_ORIGIN, and the provider credentials in the hosting environment.
+- Set NODE_ENV=production, a unique JWT_SECRET, WEB_ORIGIN, and the provider credentials in the hosting environment. Configure SMTP before enabling `LOGIN_OTP_ENABLED=true`.
 - Keep provider secrets on the server. Do not put Razorpay secret or Cloudinary secret values in client-side variables.
 - Configure MongoDB with a private connection string and backups.
 - Verify email delivery and test Razorpay in test mode before accepting payments.
 - The sample seeded videos and course art are placeholders. Replace them with media you have the rights to use.
+

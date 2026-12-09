@@ -598,9 +598,12 @@ function AuthPage({ mode, setUser }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [code, setCode] = useState("");
   const [role, setRole] = useState(searchParams.get("role") === "instructor" ? "instructor" : "student");
+  const [challenge, setChallenge] = useState(null);
   const [forgot, setForgot] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [resending, setResending] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
   const [actionLink, setActionLink] = useState("");
@@ -610,40 +613,63 @@ function AuthPage({ mode, setUser }) {
     event.preventDefault();
     setError(""); setSuccess(""); setActionLink(""); setBusy(true);
     try {
-      if (forgot) {
+      if (challenge) {
+        const result = challenge.purpose === "login" ? await api.verifyLogin(email, code, challenge.challengeToken) : await api.verifyEmail(email, code);
+        setUser(result.user);
+        navigate(location.state?.from || (result.user.role === "instructor" ? "/teach" : "/dashboard"));
+      } else if (forgot) {
         const result = await api.forgotPassword(email);
         setSuccess(result.message);
         setActionLink(result.developmentLink || "");
       } else if (isRegister) {
         const result = await api.register({ name, email, password, role });
-        setSuccess(result.message);
-        setActionLink(result.developmentLink || "");
+        if (result.requiresOtp) {
+          setChallenge({ purpose: result.purpose || "verify-email", challengeToken: result.challengeToken });
+          setCode("");
+          setSuccess(result.developmentCode ? `${result.message} Development code: ${result.developmentCode}` : result.message);
+        } else setSuccess(result.message);
       } else {
         const result = await api.login(email, password);
-        setUser(result.user);
-        navigate(location.state?.from || (result.user.role === "instructor" ? "/teach" : "/dashboard"));
+        if (result.requiresOtp) {
+          setChallenge({ purpose: result.purpose || "verify-email", challengeToken: result.challengeToken });
+          setCode("");
+          setSuccess(result.developmentCode ? `${result.message} Development code: ${result.developmentCode}` : result.message);
+        } else {
+          setUser(result.user);
+          navigate(location.state?.from || (result.user.role === "instructor" ? "/teach" : "/dashboard"));
+        }
       }
     } catch (submitError) { setError(submitError.message); }
     finally { setBusy(false); }
+  }
+  async function resendCode() {
+    setError(""); setSuccess(""); setResending(true);
+    try {
+      const result = await api.resendOtp(email, challenge?.purpose || "verify-email", challenge?.challengeToken);
+      setSuccess(result.developmentCode ? `${result.message} Development code: ${result.developmentCode}` : result.message);
+    } catch (resendError) { setError(resendError.message); }
+    finally { setResending(false); }
   }
   return (
     <div className="auth-page">
       <div className="auth-art"><div className="auth-art-image" /><div className="auth-art-copy"><span className="eyebrow">TAKE YOUR TIME</span><h2>Curiosity has a way of finding <em>somewhere.</em></h2><p>One thoughtful course can change how you see the next thing.</p><div className="auth-art-tag"><Sparkles size={15} /> A little learning goes a long way</div></div></div>
       <div className="auth-panel-wrap"><form className="auth-panel" onSubmit={submit}>
         <Link to="/" className="auth-back"><ChevronRight className="flip-icon" size={15} /> Back home</Link>
-        <span className="eyebrow">{forgot ? "A FRESH START" : isRegister ? "YOUR NEXT CHAPTER" : "GOOD TO SEE YOU"}</span>
-        <h1>{forgot ? "Let's get you back in." : isRegister ? "Start where you are." : "Welcome back."}</h1>
-        <p className="auth-intro">{forgot ? "Enter your email and we’ll send a reset link if your account exists." : isRegister ? "Make a little space for something new." : "Your next lesson is right where you left it."}</p>
-        {isRegister && !forgot && <div className="role-picker"><button type="button" className={role === "student" ? "active" : ""} onClick={() => setRole("student")}><BookOpen size={16} /> I want to learn</button><button type="button" className={role === "instructor" ? "active" : ""} onClick={() => setRole("instructor")}><GraduationCap size={16} /> I want to teach</button></div>}
-        {isRegister && !forgot && <label className="field"><span>Your name</span><input value={name} onChange={(event) => setName(event.target.value)} placeholder="How should we call you?" autoComplete="name" minLength={2} required /></label>}
-        <label className="field"><span>Email address</span><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" autoComplete="email" required /></label>
-        {!forgot && <label className="field"><span>Password</span><div className="password-input"><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="At least 8 characters" autoComplete={isRegister ? "new-password" : "current-password"} minLength={isRegister ? 8 : undefined} required /><Lock size={15} /></div></label>}
-        {!isRegister && !forgot && <button type="button" className="forgot-link" onClick={() => { setForgot(true); setError(""); setSuccess(""); }}>Forgot password?</button>}
+        <span className="eyebrow">{challenge ? "A QUICK CHECK" : forgot ? "A FRESH START" : isRegister ? "YOUR NEXT CHAPTER" : "GOOD TO SEE YOU"}</span>
+        <h1>{challenge ? challenge.purpose === "login" ? "Confirm your sign-in." : "Check your inbox." : forgot ? "Let's get you back in." : isRegister ? "Start where you are." : "Welcome back."}</h1>
+        <p className="auth-intro">{challenge ? <>We sent a six-digit code to <strong>{email}</strong>. It expires in 10 minutes.</> : forgot ? "Enter your email and we’ll send a reset link if your account exists." : isRegister ? "Make a little space for something new." : "Your next lesson is right where you left it."}</p>
+        {!challenge && isRegister && !forgot && <div className="role-picker"><button type="button" className={role === "student" ? "active" : ""} onClick={() => setRole("student")}><BookOpen size={16} /> I want to learn</button><button type="button" className={role === "instructor" ? "active" : ""} onClick={() => setRole("instructor")}><GraduationCap size={16} /> I want to teach</button></div>}
+        {!challenge && isRegister && !forgot && <label className="field"><span>Your name</span><input value={name} onChange={(event) => setName(event.target.value)} placeholder="How should we call you?" autoComplete="name" minLength={2} required /></label>}
+        {!challenge && <label className="field"><span>Email address</span><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" autoComplete="email" required /></label>}
+        {challenge && <label className="field otp-field"><span>Six-digit code</span><input className="otp-input" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="000000" aria-label="Six-digit email code" required /></label>}
+        {!challenge && !forgot && <label className="field"><span>Password</span><div className="password-input"><input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="At least 8 characters" autoComplete={isRegister ? "new-password" : "current-password"} minLength={isRegister ? 8 : undefined} required /><Lock size={15} /></div></label>}
+        {!challenge && !isRegister && !forgot && <button type="button" className="forgot-link" onClick={() => { setForgot(true); setError(""); setSuccess(""); }}>Forgot password?</button>}
         {error && <div className="form-error"><span>!</span>{error}</div>}
         {success && <div className="form-success"><CircleCheck size={16} /><span>{success}{actionLink && <><br /><a href={actionLink}>Open the development link</a></>}</span></div>}
-        <button className="button button-dark button-full auth-submit" type="submit" disabled={busy}>{busy ? "One moment…" : forgot ? "Send reset link" : isRegister ? "Create your account" : "Log in"} <ArrowRight size={16} /></button>
-        <div className="auth-switch">{forgot ? <button type="button" onClick={() => setForgot(false)}>Back to login</button> : isRegister ? <>Already have an account? <Link to="/login">Log in</Link></> : <>New around here? <Link to="/register">Make an account</Link></>}</div>
-        {isRegister && <p className="auth-legal">By joining, you agree to be thoughtful with your time and kind to other learners.</p>}
+        <button className="button button-dark button-full auth-submit" type="submit" disabled={busy || (challenge && code.length !== 6)}>{busy ? "One moment…" : challenge ? challenge.purpose === "login" ? "Confirm sign-in" : "Verify email" : forgot ? "Send reset link" : isRegister ? "Create your account" : "Log in"} <ArrowRight size={16} /></button>
+        {challenge && <button type="button" className="resend-code" onClick={resendCode} disabled={resending}>{resending ? "Sending another code…" : "Didn’t get it? Send a new code"}</button>}
+        <div className="auth-switch">{challenge ? <button type="button" onClick={() => { setChallenge(null); setCode(""); setError(""); setSuccess(""); }}>Use a different account</button> : forgot ? <button type="button" onClick={() => setForgot(false)}>Back to login</button> : isRegister ? <>Already have an account? <Link to="/login">Log in</Link></> : <>New around here? <Link to="/register">Make an account</Link></>}</div>
+        {!challenge && isRegister && <p className="auth-legal">By joining, you agree to be thoughtful with your time and kind to other learners.</p>}
       </form></div>
     </div>
   );
@@ -654,7 +680,7 @@ function VerifyEmailPage({ setUser }) {
   const [status, setStatus] = useState("Verifying your email…");
   const navigate = useNavigate();
   useEffect(() => {
-    api.verifyEmail(search.get("token") || "").then((result) => {
+    api.verifyEmailToken(search.get("token") || "").then((result) => {
       setUser(result.user);
       setStatus(result.message);
       setTimeout(() => navigate("/dashboard"), 900);
@@ -691,3 +717,4 @@ function NotFoundPage() {
 }
 
 export default App;
+

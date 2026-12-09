@@ -5,6 +5,11 @@ const COOKIE_NAME = "learnova_token";
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function createToken(user) {
+  if (!process.env.JWT_SECRET) {
+    const error = new Error("Sign-in is unavailable until JWT_SECRET is configured on the server.");
+    error.statusCode = 503;
+    throw error;
+  }
   return jwt.sign({ sub: user.id, role: user.role }, process.env.JWT_SECRET, { expiresIn: "7d" });
 }
 export function setAuthCookie(res, user) {
@@ -50,6 +55,18 @@ export function requireRole(...roles) {
 export function makeSecret() {
   return crypto.randomBytes(32).toString("hex");
 }
+export function makeEmailOtp() {
+  return crypto.randomInt(0, 1_000_000).toString().padStart(6, "0");
+}
+export function hashEmailOtp(email, code) {
+  const secret = process.env.OTP_HASH_SECRET || process.env.JWT_SECRET;
+  if (!secret) {
+    const error = new Error("Email verification is not configured. Add OTP_HASH_SECRET or JWT_SECRET to the server environment.");
+    error.statusCode = 503;
+    throw error;
+  }
+  return crypto.createHmac("sha256", secret).update(email.toLowerCase() + ":" + code).digest("hex");
+}
 export function hashSecret(secret) {
   return crypto.createHash("sha256").update(secret).digest("hex");
 }
@@ -64,3 +81,4 @@ export function publicUser(user) {
     bio: user.bio || ""
   };
 }
+
